@@ -19,12 +19,6 @@ export default function App() {
   // Cart lines: { id, qty }. Kept in this browser only until a real checkout is connected.
   const [cart, setCart] = useState(readCart)
 
-  // Opening the page with a link like …#products: jump there once the page has rendered.
-  useEffect(() => {
-    const id = window.location.hash.slice(1)
-    if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView())
-  }, [])
-
   useEffect(() => {
     try {
       localStorage.setItem(CART_KEY, JSON.stringify(cart))

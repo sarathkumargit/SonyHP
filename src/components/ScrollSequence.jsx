@@ -80,13 +80,14 @@ export default function ScrollSequence() {
   const [soundOn, setSoundOn] = useState(true)
   const [unlocked, setUnlocked] = useState(false)
   const soundOnRef = useRef(true)
-  const [musicMode, setMusicMode] = useState('off') // 'off' | 'waiting' | 'playing'
-  const musicRef = useRef({ play() {}, skip() {}, mute() {} })
+  const [musicMode, setMusicMode] = useState('off') // 'off' | 'playing'
+  const [musicMuted, setMusicMuted] = useState(false)
+  const musicRef = useRef({ skip() {}, sound() {} })
   const barRef = useRef(null)
   const timeRef = useRef(null)
   useEffect(() => {
     soundOnRef.current = soundOn
-    musicRef.current.mute(soundOn)
+    musicRef.current.sound(soundOn)
   }, [soundOn])
 
   useEffect(() => {
@@ -254,37 +255,45 @@ export default function ScrollSequence() {
       }
     }
 
-    const draw = (f, color) => {
-      const j = pick(Math.round(f))
+    // blend: when true, the frame is mixed with the next one by the fractional part of f,
+    // so a slow stretch (the music scene: 28 frames over 20 seconds) moves smoothly
+    // instead of stepping from frame to frame.
+    const draw = (f, color, blend = false) => {
+      const k0 = Math.floor(f)
+      const frac = f - k0
+      const mixNext = blend && frac > 0.02 && decoded[k0] && decoded[k0 + 1]
+      const j = mixNext ? k0 : pick(Math.round(f))
       if (j < 0) return
       const z = reduceMotion ? 1 : scaleAt(f)
-      const key = `${j}|${z.toFixed(4)}|${W}x${H}|${color}`
+      const key = `${j}|${mixNext ? frac.toFixed(2) : ''}|${z.toFixed(4)}|${W}x${H}|${color}`
       if (key === lastDrawKey) return
       lastDrawKey = key
-      const img = decoded[j]
-      if (z === 1) {
-        ctx.drawImage(img, 0, 0, W, H)
-      } else {
-        const dw = W * z
-        const dh = H * z
-        if (z < 1) {
-          ctx.fillStyle = color
-          ctx.fillRect(0, 0, W, H)
-        }
-        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh)
+      const dw = W * z
+      const dh = H * z
+      const x = (W - dw) / 2
+      const y = (H - dh) / 2
+      if (z < 1) {
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, W, H)
+      }
+      ctx.drawImage(decoded[j], x, y, dw, dh)
+      if (mixNext) {
+        ctx.globalAlpha = frac
+        ctx.drawImage(decoded[k0 + 1], x, y, dw, dh)
+        ctx.globalAlpha = 1
       }
       fadeEdges(color)
     }
 
     // ---------- render one film position ----------
-    const render = (f) => {
+    const render = (f, blend = false) => {
       const k = clamp(Math.round(f), 0, FRAME_COUNT - 1)
       const color = '#' + frameColors[k]
       if (color !== lastColor) {
         lastColor = color
         stage.style.setProperty('--room', color)
       }
-      draw(f, color)
+      draw(f, color, blend)
       pump()
 
       const light = clamp((f - LIGHT_START) / (LIGHT_END - LIGHT_START))
@@ -314,33 +323,29 @@ export default function ScrollSequence() {
 
     // ---------- music: scrolling pauses while it plays ----------
     // When the film reaches music.fromFrame on the way down, the page holds still and the
-    // music plays for music.seconds. The last scene plays along with it, then scrolling returns.
+    // music plays for music.seconds while the last scene plays along with it; then scrolling
+    // returns. It starts by itself. Browsers only allow sound once the visitor has clicked or
+    // pressed a key on the page; until then it plays muted and the first click turns the sound on.
     const audio = new Audio(`${import.meta.env.BASE_URL}${music.src}`)
     audio.preload = 'auto'
-    let audioOk = false
-    let mode = 'off' // 'off' | 'waiting' (needs a click for sound) | 'playing'
+    let mode = 'off' // 'off' | 'playing'
     let played = false
     let lockY = 0
     let mRaf = 0
+    let clockStart = 0 // performance.now() when the clip was at 0 s
     let jumpUntil = 0 // a nav link is scrolling the page: do not stop it
     const span = music.toFrame - music.fromFrame
 
-    const unlock = () => {
-      if (audioOk) return Promise.resolve()
-      audio.muted = true
-      return audio
-        .play()
-        .then(() => {
-          audio.pause()
-          audio.currentTime = 0
-          audio.muted = false
-          audioOk = true
-          setUnlocked(true)
-        })
-        .catch(() => {})
+    // Any click, tap or key press: if the music is playing muted, turn the sound on.
+    const onGesture = () => {
+      setUnlocked(true)
+      if (mode === 'playing' && audio.muted && soundOnRef.current) {
+        audio.muted = false
+        setMusicMuted(false)
+      }
     }
-    const gestures = ['pointerup', 'keydown', 'touchend']
-    gestures.forEach((g) => window.addEventListener(g, unlock, { passive: true }))
+    const gestures = ['pointerdown', 'keydown', 'touchend']
+    gestures.forEach((g) => window.addEventListener(g, onGesture, { passive: true }))
 
     // Scroll position for a film frame (inverse of frameAt).
     const yForFrame = (f) => {
@@ -369,53 +374,53 @@ export default function ScrollSequence() {
       if (time) time.textContent = `0:${String(Math.floor(t)).padStart(2, '0')} / 0:${music.seconds}`
     }
 
-    const musicTick = () => {
+    // The film runs on a steady clock (audio.currentTime only updates every few hundred ms,
+    // which made the picture jump); the clock is nudged back to the audio if they drift apart.
+    const musicTick = (now) => {
       mRaf = 0
       if (mode !== 'playing') return
-      const t = Math.min(music.seconds, audio.currentTime)
+      let t = (now - clockStart) / 1000
+      if (!audio.paused && Math.abs(audio.currentTime - t) > 0.25) {
+        clockStart = now - audio.currentTime * 1000
+        t = audio.currentTime
+      }
+      t = Math.min(music.seconds, Math.max(0, t))
+      direction = 1
       current = target = music.fromFrame + (t / music.seconds) * span
-      render(current)
+      render(current, true)
       showProgress(t)
-      if (t >= music.seconds - 0.05 || audio.ended) {
+      if (t >= music.seconds - 0.03) {
         endMusic()
         return
       }
       mRaf = requestAnimationFrame(musicTick)
     }
 
-    const playMusic = () => {
-      unlock().then(() => {
-        if (mode === 'off' || cancelled) return
-        audio.currentTime = 0
-        audio.volume = 1
-        audio
-          .play()
-          .then(() => {
-            mode = 'playing'
-            setMusicMode('playing')
-            if (!mRaf) mRaf = requestAnimationFrame(musicTick)
-          })
-          .catch(() => {
-            mode = 'waiting'
-            setMusicMode('waiting')
-          })
-      })
-    }
-
     const startMusic = () => {
       lockY = yForFrame(music.fromFrame)
       document.documentElement.style.scrollBehavior = 'auto'
       window.scrollTo(0, lockY)
+      mode = 'playing'
+      setMusicMode('playing')
       current = target = music.fromFrame
-      render(current)
+      render(current, true)
       showProgress(0)
-      if (audioOk && soundOnRef.current) {
-        mode = 'waiting'
-        playMusic()
-      } else {
-        mode = 'waiting' // sound needs a click first: show the play button
-        setMusicMode('waiting')
+      audio.currentTime = 0
+      audio.muted = !soundOnRef.current
+      const begin = () => {
+        clockStart = performance.now()
+        if (!mRaf) mRaf = requestAnimationFrame(musicTick)
       }
+      audio
+        .play()
+        .then(() => setMusicMuted(audio.muted))
+        .catch(() => {
+          // Sound not allowed yet: play muted; the first click or key press turns it on.
+          audio.muted = true
+          setMusicMuted(true)
+          return audio.play().catch(() => {})
+        })
+        .finally(begin)
     }
 
     function endMusic() {
@@ -433,10 +438,10 @@ export default function ScrollSequence() {
     }
 
     musicRef.current = {
-      play: playMusic,
       skip: () => mode !== 'off' && endMusic(),
-      mute: (on) => {
+      sound: (on) => {
         audio.muted = !on
+        if (mode === 'playing') setMusicMuted(!on)
       },
     }
 
@@ -490,7 +495,7 @@ export default function ScrollSequence() {
     return () => {
       cancelled = true
       cancelAnimationFrame(mRaf)
-      gestures.forEach((g) => window.removeEventListener(g, unlock))
+      gestures.forEach((g) => window.removeEventListener(g, onGesture))
       document.removeEventListener('click', onLinkClick)
       window.removeEventListener('wheel', block)
       window.removeEventListener('touchmove', block)
@@ -578,22 +583,14 @@ export default function ScrollSequence() {
 
         {musicMode !== 'off' && (
           <div className="music-panel" role="group" aria-label="Music">
-            {musicMode === 'waiting' ? (
-              <button type="button" className="pill music-play" onClick={() => musicRef.current.play()}>
-                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                  <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
-                </svg>
-                Play the music
-              </button>
-            ) : (
-              <div className="music-progress">
-                <Note className="music-note" />
-                <span className="music-track">
-                  <span ref={barRef} className="music-fill" />
-                </span>
-                <span ref={timeRef} className="music-time">0:00 / 0:{music.seconds}</span>
-              </div>
-            )}
+            <div className="music-progress">
+              <Note className="music-note" />
+              <span className="music-track">
+                <span ref={barRef} className="music-fill" />
+              </span>
+              <span ref={timeRef} className="music-time">0:00 / 0:{music.seconds}</span>
+            </div>
+            {musicMuted && soundOn && <span className="music-tap">Click or tap anywhere for sound</span>}
             <button type="button" className="music-skip" onClick={() => musicRef.current.skip()}>
               Skip
             </button>
