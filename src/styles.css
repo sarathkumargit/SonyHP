@@ -160,22 +160,6 @@ h1, h2, h3, p { margin: 0; }
 .tone-light .cap-hint { color: var(--on-dark-2); }
 .cap-hint-note { flex: none; width: 14px; height: 19px; color: var(--blue); }
 
-/* sound switch, bottom right of the film */
-.sound-btn {
-  position: absolute; z-index: 3; right: var(--gutter); bottom: max(3svh, 20px);
-  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px;
-  border: 0; border-radius: 9999px; cursor: pointer;
-  font: 500 13px/1 var(--font); color: var(--on-dark);
-  background: rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  transition: background-color 200ms ease-out, color 300ms ease-out;
-}
-.sound-btn:hover { background: rgba(255, 255, 255, 0.18); }
-.sound-btn.is-on svg { color: var(--blue-on-dark); }
-.seq[data-tone='light'] .sound-btn { color: var(--ink); background: rgba(0, 0, 0, 0.07); }
-.seq[data-tone='light'] .sound-btn:hover { background: rgba(0, 0, 0, 0.12); }
-.seq[data-tone='light'] .sound-btn.is-on svg { color: var(--blue); }
-
 /* music panel: shown while scrolling is paused for the music */
 .music-panel {
   position: absolute; z-index: 3; left: var(--gutter); bottom: max(3svh, 20px);
@@ -217,7 +201,6 @@ h1, h2, h3, p { margin: 0; }
   .hero-title { font-size: clamp(44px, 12.5vw, 72px); }
   .hero-sub { max-width: 30ch; }
   .cap-hero .cta-row { justify-content: center; }
-  .sound-btn { bottom: auto; top: calc(var(--nav-h) + 10px); }
   .music-panel { bottom: auto; top: calc(var(--nav-h) + 10px); }
 }
 

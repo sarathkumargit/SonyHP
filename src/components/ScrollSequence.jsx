@@ -76,19 +76,11 @@ export default function ScrollSequence() {
   const stageRef = useRef(null)
   const captionRefs = useRef([])
   const [loaded, setLoaded] = useState(0)
-  // Browsers only allow sound after a click, tap or key press on the page.
-  const [soundOn, setSoundOn] = useState(true)
-  const [unlocked, setUnlocked] = useState(false)
-  const soundOnRef = useRef(true)
   const [musicMode, setMusicMode] = useState('off') // 'off' | 'playing'
   const [musicMuted, setMusicMuted] = useState(false)
-  const musicRef = useRef({ skip() {}, sound() {} })
+  const musicRef = useRef({ skip() {} })
   const barRef = useRef(null)
   const timeRef = useRef(null)
-  useEffect(() => {
-    soundOnRef.current = soundOn
-    musicRef.current.sound(soundOn)
-  }, [soundOn])
 
   useEffect(() => {
     const section = sectionRef.current
@@ -329,7 +321,7 @@ export default function ScrollSequence() {
     const audio = new Audio(`${import.meta.env.BASE_URL}${music.src}`)
     audio.preload = 'auto'
     let mode = 'off' // 'off' | 'playing'
-    let played = false
+    let armed = true // ready to play; re-arms once the film is back above the music frame
     let lockY = 0
     let mRaf = 0
     let clockStart = 0 // performance.now() when the clip was at 0 s
@@ -338,8 +330,7 @@ export default function ScrollSequence() {
 
     // Any click, tap or key press: if the music is playing muted, turn the sound on.
     const onGesture = () => {
-      setUnlocked(true)
-      if (mode === 'playing' && audio.muted && soundOnRef.current) {
+      if (mode === 'playing' && audio.muted) {
         audio.muted = false
         setMusicMuted(false)
       }
@@ -401,12 +392,13 @@ export default function ScrollSequence() {
       document.documentElement.style.scrollBehavior = 'auto'
       window.scrollTo(0, lockY)
       mode = 'playing'
+      armed = false
       setMusicMode('playing')
       current = target = music.fromFrame
       render(current, true)
       showProgress(0)
       audio.currentTime = 0
-      audio.muted = !soundOnRef.current
+      audio.muted = false
       const begin = () => {
         clockStart = performance.now()
         if (!mRaf) mRaf = requestAnimationFrame(musicTick)
@@ -427,7 +419,6 @@ export default function ScrollSequence() {
       cancelAnimationFrame(mRaf)
       mRaf = 0
       mode = 'off'
-      played = true
       setMusicMode('off')
       audio.pause()
       // Carry on from the end of the film.
@@ -439,10 +430,6 @@ export default function ScrollSequence() {
 
     musicRef.current = {
       skip: () => mode !== 'off' && endMusic(),
-      sound: (on) => {
-        audio.muted = !on
-        if (mode === 'playing') setMusicMuted(!on)
-      },
     }
 
     const onLinkClick = (e) => {
@@ -465,9 +452,12 @@ export default function ScrollSequence() {
       // Close the gap quickly: responsive under fast trackpad flicks, smooth when slow.
       current = reduceMotion || Math.abs(gap) < 0.3 ? target : current + gap * CATCH_UP
 
+      // Scrolled back up above the music scene: play again next time on the way down.
+      if (!armed && current < music.fromFrame - 1) armed = true
+
       // Reaching the music frame on the way down (not while a nav link scrolls past).
       if (
-        !played &&
+        armed &&
         before < music.fromFrame &&
         current >= music.fromFrame &&
         target < music.toFrame + 0.5 &&
@@ -590,33 +580,13 @@ export default function ScrollSequence() {
               </span>
               <span ref={timeRef} className="music-time">0:00 / 0:{music.seconds}</span>
             </div>
-            {musicMuted && soundOn && <span className="music-tap">Click or tap anywhere for sound</span>}
+            {musicMuted && <span className="music-tap">Click or tap anywhere for sound</span>}
             <button type="button" className="music-skip" onClick={() => musicRef.current.skip()}>
               Skip
             </button>
           </div>
         )}
 
-        <button
-          type="button"
-          className={`sound-btn${unlocked && soundOn ? ' is-on' : ''}`}
-          aria-pressed={unlocked && soundOn}
-          onClick={() => {
-            // the click itself unlocks sound (see the gesture listeners above)
-            if (!unlocked) setSoundOn(true)
-            else setSoundOn((v) => !v)
-          }}
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
-            {unlocked && soundOn ? (
-              <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            ) : (
-              <path d="M16.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            )}
-          </svg>
-          {!unlocked ? 'Turn on sound' : soundOn ? 'Sound on' : 'Sound off'}
-        </button>
       </div>
     </section>
   )

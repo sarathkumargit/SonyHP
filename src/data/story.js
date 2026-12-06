@@ -142,7 +142,7 @@ export const chapters = [
 
 // Music for the last scene. When the film reaches `fromFrame` on the way down, scrolling
 // pauses and the clip plays for `seconds` while the remaining frames play along with it.
-// When it ends, scrolling returns. `src` is the first 20 seconds of the track, trimmed.
+// When it ends, scrolling returns. It plays again each time you scroll back down to it. `src` is the first 20 seconds of the track, trimmed.
 export const music = {
   src: 'audio/listen.mp3',
   fromFrame: 273, // f274.webp
