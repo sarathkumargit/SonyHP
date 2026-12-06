@@ -13,10 +13,12 @@ export const LIGHT_END = 215
 export const START_FRAME = 12
 
 // Scroll position (0–1) → film frame. The explosion (frames 13–23) happens in the
-// first 5% of the scroll so it feels quick; the rest of the film plays evenly.
+// first 5% of the scroll so it feels quick. The last scene (frames 271–300, with the music)
+// gets the final 30% of the scroll, so a relaxed scroll plays the music at about normal speed.
 export const scrollMap = [
   [0, START_FRAME],
   [0.05, 23],
+  [0.7, 271],
   [1, FRAME_COUNT - 1],
 ]
 
@@ -134,5 +136,16 @@ export const chapters = [
     title: 'Close your eyes. Press play.',
     body:
       'LDAC sends about three times more data than standard Bluetooth audio, and DSEE Extreme restores detail lost to compression. What reaches you is the music.',
+    hint: 'Scroll slowly to hear the music. Scroll faster and it speeds up with you.',
   },
 ]
+
+// Music for the last scene. It follows the scroll: frame `fromFrame` is the start of the clip
+// and `toFrame` is its end, so slow scrolling plays it at normal speed, fast scrolling speeds
+// it up, and stopping lets it fade out. `src` is the first 20 seconds of the track, trimmed.
+export const music = {
+  src: 'audio/listen.mp3',
+  fromFrame: 271, // f272.webp, where she puts the headphones on
+  toFrame: 300, // f301.webp, the last frame
+  seconds: 20,
+}

@@ -8,6 +8,7 @@ import {
   frameSrc,
   scrollMap,
   scaleKeys,
+  music,
 } from '../data/story.js'
 import { frameColors } from '../data/frameColors.js'
 import Note from './Note.jsx'
@@ -75,6 +76,14 @@ export default function ScrollSequence() {
   const stageRef = useRef(null)
   const captionRefs = useRef([])
   const [loaded, setLoaded] = useState(0)
+  // Browsers only allow sound after a click, tap or key press on the page.
+  const [soundOn, setSoundOn] = useState(true)
+  const [unlocked, setUnlocked] = useState(false)
+  const soundOnRef = useRef(true)
+  const unlockRef = useRef(() => {})
+  useEffect(() => {
+    soundOnRef.current = soundOn
+  }, [soundOn])
 
   useEffect(() => {
     const section = sectionRef.current
@@ -263,6 +272,74 @@ export default function ScrollSequence() {
       fadeEdges(color)
     }
 
+    // ---------- music ----------
+    // The clip's position follows the film's position over the last scene. Its speed follows
+    // how fast you scroll; it fades out when you stop and waits silently while you scroll back.
+    const audio = new Audio(`${import.meta.env.BASE_URL}${music.src}`)
+    audio.preload = 'auto'
+    audio.preservesPitch = true
+    audio.webkitPreservesPitch = true
+    audio.volume = 0
+    let audioOk = false
+    let aRaf = 0
+    let aLast = performance.now()
+    let lastClipTime = null
+    let speed = 0 // clip seconds per real second implied by the scrolling, smoothed
+    let vol = 0
+    const span = music.toFrame - music.fromFrame
+
+    const unlock = () => {
+      if (audioOk) return
+      audio.muted = true
+      audio
+        .play()
+        .then(() => {
+          audio.pause()
+          audio.muted = false
+          audioOk = true
+          setUnlocked(true)
+          scheduleAudio()
+        })
+        .catch(() => {})
+    }
+    unlockRef.current = unlock
+    const gestures = ['pointerup', 'keydown', 'touchend']
+    gestures.forEach((g) => window.addEventListener(g, unlock, { passive: true }))
+
+    const audioTick = (now) => {
+      aRaf = 0
+      const dt = Math.max(0.001, Math.min(0.1, (now - aLast) / 1000))
+      aLast = now
+      const inScene = current >= music.fromFrame - 0.5 && current <= music.toFrame + 0.5
+      const t = clamp((current - music.fromFrame) / span) * music.seconds
+      const moved = lastClipTime === null ? 0 : t - lastClipTime
+      lastClipTime = t
+      speed += (moved / dt - speed) * Math.min(1, dt * 6)
+
+      const drift = t - audio.currentTime // + means the scroll is ahead of the music
+      const play =
+        audioOk && soundOnRef.current && inScene && speed > 0.1 && drift > -0.35 && t < music.seconds - 0.05
+      if (play) {
+        if (drift > 1.2) audio.currentTime = t // a big jump forward: catch up at once
+        audio.playbackRate = clamp(speed + drift * 0.6, 0.4, 3)
+        if (audio.paused) audio.play().catch(() => {})
+        vol += (1 - vol) * Math.min(1, dt * 8)
+      } else {
+        vol += (0 - vol) * Math.min(1, dt * 10)
+        if (vol < 0.02 && !audio.paused) audio.pause()
+        // while silent, keep the clip parked where the scroll is, ready to resume
+        if (audio.paused && Math.abs(audio.currentTime - t) > 0.3) audio.currentTime = t
+      }
+      audio.volume = clamp(vol)
+      if (audioOk && (play || !audio.paused || Math.abs(speed) > 0.01)) scheduleAudio()
+    }
+    function scheduleAudio() {
+      if (!aRaf && !cancelled) {
+        aLast = performance.now()
+        aRaf = requestAnimationFrame(audioTick)
+      }
+    }
+
     // ---------- loop ----------
     const update = () => {
       raf = 0
@@ -310,6 +387,7 @@ export default function ScrollSequence() {
 
     function schedule() {
       if (!raf && !cancelled) raf = requestAnimationFrame(update)
+      if (audioOk) scheduleAudio()
     }
 
     const ro = new ResizeObserver(resize)
@@ -321,6 +399,10 @@ export default function ScrollSequence() {
 
     return () => {
       cancelled = true
+      cancelAnimationFrame(aRaf)
+      gestures.forEach((g) => window.removeEventListener(g, unlock))
+      audio.pause()
+      audio.src = ''
       generation++
       cancelAnimationFrame(raf)
       ro.disconnect()
@@ -387,10 +469,38 @@ export default function ScrollSequence() {
               <>
                 <h2 className="cap-title">{c.title}</h2>
                 <p className="cap-body">{c.body}</p>
+                {c.hint && (
+                  <p className="cap-hint">
+                    <Note className="cap-hint-note" />
+                    {c.hint}
+                  </p>
+                )}
               </>
             )}
           </div>
         ))}
+
+        <button
+          type="button"
+          className={`sound-btn${unlocked && soundOn ? ' is-on' : ''}`}
+          aria-pressed={unlocked && soundOn}
+          onClick={() => {
+            if (!unlocked) {
+              unlockRef.current()
+              setSoundOn(true)
+            } else setSoundOn((v) => !v)
+          }}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+            {unlocked && soundOn ? (
+              <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            ) : (
+              <path d="M16.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            )}
+          </svg>
+          {!unlocked ? 'Turn on sound' : soundOn ? 'Sound on' : 'Sound off'}
+        </button>
       </div>
     </section>
   )

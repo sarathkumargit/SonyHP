@@ -43,11 +43,15 @@ export default function Nav({ cartCount = 0 }) {
     }
     const ro = new ResizeObserver(measure)
     ro.observe(document.body)
+    // The film switches its own tone (dark → light) as it plays; follow that too.
+    const mo = new MutationObserver(onScroll)
+    document.querySelectorAll('[data-tone]').forEach((el) => mo.observe(el, { attributes: true, attributeFilter: ['data-tone'] }))
     window.addEventListener('scroll', onScroll, { passive: true })
     measure()
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      mo.disconnect()
       window.removeEventListener('scroll', onScroll)
     }
   }, [])
