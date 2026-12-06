@@ -98,7 +98,7 @@ h1, h2, h3, p { margin: 0; }
 /* Scroll film
    The frames are 1920 × 1080; the canvas matches the screen's pixels up to that size.
    The stage behind it takes each frame's edge colour; the canvas fades its own edges into it. */
-.seq { position: relative; height: 1700vh; background: var(--black); }
+.seq { position: relative; height: 1300vh; background: var(--black); }
 .seq-stage {
   position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; contain: strict;
   --room: #070807;
@@ -176,6 +176,24 @@ h1, h2, h3, p { margin: 0; }
 .seq[data-tone='light'] .sound-btn:hover { background: rgba(0, 0, 0, 0.12); }
 .seq[data-tone='light'] .sound-btn.is-on svg { color: var(--blue); }
 
+/* music panel: shown while scrolling is paused for the music */
+.music-panel {
+  position: absolute; z-index: 3; left: var(--gutter); bottom: max(3svh, 20px);
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.music-play { gap: 8px; border: 0; cursor: pointer; font-family: var(--font); }
+.music-progress { display: flex; align-items: center; gap: 10px; color: var(--ink); }
+.music-note { width: 14px; height: 19px; color: var(--blue); flex: none; }
+.music-track { position: relative; width: min(220px, 40vw); height: 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.14); overflow: hidden; }
+.music-fill { position: absolute; inset: 0; background: var(--blue); transform-origin: left; transform: scaleX(0); }
+.music-time { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: #48484c; }
+.music-skip {
+  min-height: 36px; padding: 0 12px; border: 0; border-radius: 9999px; cursor: pointer;
+  background: transparent; color: #48484c; font: 500 13px/1 var(--font); text-decoration: underline;
+}
+.music-skip:hover { color: var(--ink); }
+.seq[data-tone='dark'] .music-progress, .seq[data-tone='dark'] .music-time, .seq[data-tone='dark'] .music-skip { color: var(--on-dark-2); }
+
 .loader { margin-top: 32px; display: flex; flex-direction: column; align-items: inherit; gap: 8px; transition: opacity 600ms ease-out; }
 .loader.is-done { opacity: 0; }
 .loader-bar { width: 140px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
@@ -184,7 +202,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* Tall screens: film across the top, words underneath */
 @media (max-aspect-ratio: 6/5) {
-  .seq { height: 1500vh; }
+  .seq { height: 1100vh; }
   .film {
     left: 50%; right: auto; top: calc(var(--nav-h) + (100svh - var(--nav-h)) * 0.27);
     translate: -50% -50%; width: min(135vw, 1100px);
@@ -198,6 +216,7 @@ h1, h2, h3, p { margin: 0; }
   .hero-sub { max-width: 30ch; }
   .cap-hero .cta-row { justify-content: center; }
   .sound-btn { bottom: auto; top: calc(var(--nav-h) + 10px); }
+  .music-panel { bottom: auto; top: calc(var(--nav-h) + 10px); }
 }
 
 /* Sections */

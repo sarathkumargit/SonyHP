@@ -13,12 +13,12 @@ export const LIGHT_END = 215
 export const START_FRAME = 12
 
 // Scroll position (0–1) → film frame. The explosion (frames 13–23) happens in the
-// first 5% of the scroll so it feels quick. The last scene (frames 271–300, with the music)
-// gets the final 30% of the scroll, so a relaxed scroll plays the music at about normal speed.
+// first 5% of the scroll so it feels quick. The last scene (frames 273–300) plays by itself
+// with the music, so it only needs a short stretch of scroll at the end.
 export const scrollMap = [
   [0, START_FRAME],
   [0.05, 23],
-  [0.7, 271],
+  [0.96, 273],
   [1, FRAME_COUNT - 1],
 ]
 
@@ -120,7 +120,7 @@ export const chapters = [
   {
     id: 'chat',
     from: 241,
-    to: 266,
+    to: 260,
     place: 'left',
     tone: 'dark',
     title: 'Talk without taking them off.',
@@ -129,23 +129,23 @@ export const chapters = [
   },
   {
     id: 'listen',
-    from: 270,
+    from: 264,
     to: 306,
     place: 'left',
     tone: 'dark',
     title: 'Close your eyes. Press play.',
     body:
       'LDAC sends about three times more data than standard Bluetooth audio, and DSEE Extreme restores detail lost to compression. What reaches you is the music.',
-    hint: 'Scroll slowly to hear the music. Scroll faster and it speeds up with you.',
+    hint: 'Scrolling pauses here for 20 seconds while the music plays.',
   },
 ]
 
-// Music for the last scene. It follows the scroll: frame `fromFrame` is the start of the clip
-// and `toFrame` is its end, so slow scrolling plays it at normal speed, fast scrolling speeds
-// it up, and stopping lets it fade out. `src` is the first 20 seconds of the track, trimmed.
+// Music for the last scene. When the film reaches `fromFrame` on the way down, scrolling
+// pauses and the clip plays for `seconds` while the remaining frames play along with it.
+// When it ends, scrolling returns. `src` is the first 20 seconds of the track, trimmed.
 export const music = {
   src: 'audio/listen.mp3',
-  fromFrame: 271, // f272.webp, where she puts the headphones on
+  fromFrame: 273, // f274.webp
   toFrame: 300, // f301.webp, the last frame
   seconds: 20,
 }

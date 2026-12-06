@@ -80,9 +80,13 @@ export default function ScrollSequence() {
   const [soundOn, setSoundOn] = useState(true)
   const [unlocked, setUnlocked] = useState(false)
   const soundOnRef = useRef(true)
-  const unlockRef = useRef(() => {})
+  const [musicMode, setMusicMode] = useState('off') // 'off' | 'waiting' | 'playing'
+  const musicRef = useRef({ play() {}, skip() {}, mute() {} })
+  const barRef = useRef(null)
+  const timeRef = useRef(null)
   useEffect(() => {
     soundOnRef.current = soundOn
+    musicRef.current.mute(soundOn)
   }, [soundOn])
 
   useEffect(() => {
@@ -272,85 +276,9 @@ export default function ScrollSequence() {
       fadeEdges(color)
     }
 
-    // ---------- music ----------
-    // The clip's position follows the film's position over the last scene. Its speed follows
-    // how fast you scroll; it fades out when you stop and waits silently while you scroll back.
-    const audio = new Audio(`${import.meta.env.BASE_URL}${music.src}`)
-    audio.preload = 'auto'
-    audio.preservesPitch = true
-    audio.webkitPreservesPitch = true
-    audio.volume = 0
-    let audioOk = false
-    let aRaf = 0
-    let aLast = performance.now()
-    let lastClipTime = null
-    let speed = 0 // clip seconds per real second implied by the scrolling, smoothed
-    let vol = 0
-    const span = music.toFrame - music.fromFrame
-
-    const unlock = () => {
-      if (audioOk) return
-      audio.muted = true
-      audio
-        .play()
-        .then(() => {
-          audio.pause()
-          audio.muted = false
-          audioOk = true
-          setUnlocked(true)
-          scheduleAudio()
-        })
-        .catch(() => {})
-    }
-    unlockRef.current = unlock
-    const gestures = ['pointerup', 'keydown', 'touchend']
-    gestures.forEach((g) => window.addEventListener(g, unlock, { passive: true }))
-
-    const audioTick = (now) => {
-      aRaf = 0
-      const dt = Math.max(0.001, Math.min(0.1, (now - aLast) / 1000))
-      aLast = now
-      const inScene = current >= music.fromFrame - 0.5 && current <= music.toFrame + 0.5
-      const t = clamp((current - music.fromFrame) / span) * music.seconds
-      const moved = lastClipTime === null ? 0 : t - lastClipTime
-      lastClipTime = t
-      speed += (moved / dt - speed) * Math.min(1, dt * 6)
-
-      const drift = t - audio.currentTime // + means the scroll is ahead of the music
-      const play =
-        audioOk && soundOnRef.current && inScene && speed > 0.1 && drift > -0.35 && t < music.seconds - 0.05
-      if (play) {
-        if (drift > 1.2) audio.currentTime = t // a big jump forward: catch up at once
-        audio.playbackRate = clamp(speed + drift * 0.6, 0.4, 3)
-        if (audio.paused) audio.play().catch(() => {})
-        vol += (1 - vol) * Math.min(1, dt * 8)
-      } else {
-        vol += (0 - vol) * Math.min(1, dt * 10)
-        if (vol < 0.02 && !audio.paused) audio.pause()
-        // while silent, keep the clip parked where the scroll is, ready to resume
-        if (audio.paused && Math.abs(audio.currentTime - t) > 0.3) audio.currentTime = t
-      }
-      audio.volume = clamp(vol)
-      if (audioOk && (play || !audio.paused || Math.abs(speed) > 0.01)) scheduleAudio()
-    }
-    function scheduleAudio() {
-      if (!aRaf && !cancelled) {
-        aLast = performance.now()
-        aRaf = requestAnimationFrame(audioTick)
-      }
-    }
-
-    // ---------- loop ----------
-    const update = () => {
-      raf = 0
-      target = frameAt(progress())
-      const gap = target - current
-      if (Math.abs(gap) > 0.01) direction = Math.sign(gap)
-      // Close the gap quickly: responsive under fast trackpad flicks, smooth when slow.
-      current = reduceMotion || Math.abs(gap) < 0.3 ? target : current + gap * CATCH_UP
-      const f = current
+    // ---------- render one film position ----------
+    const render = (f) => {
       const k = clamp(Math.round(f), 0, FRAME_COUNT - 1)
-
       const color = '#' + frameColors[k]
       if (color !== lastColor) {
         lastColor = color
@@ -381,13 +309,175 @@ export default function ScrollSequence() {
         el.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`
         el.style.visibility = a < 0.01 ? 'hidden' : 'visible'
       })
+      return k
+    }
 
+    // ---------- music: scrolling pauses while it plays ----------
+    // When the film reaches music.fromFrame on the way down, the page holds still and the
+    // music plays for music.seconds. The last scene plays along with it, then scrolling returns.
+    const audio = new Audio(`${import.meta.env.BASE_URL}${music.src}`)
+    audio.preload = 'auto'
+    let audioOk = false
+    let mode = 'off' // 'off' | 'waiting' (needs a click for sound) | 'playing'
+    let played = false
+    let lockY = 0
+    let mRaf = 0
+    let jumpUntil = 0 // a nav link is scrolling the page: do not stop it
+    const span = music.toFrame - music.fromFrame
+
+    const unlock = () => {
+      if (audioOk) return Promise.resolve()
+      audio.muted = true
+      return audio
+        .play()
+        .then(() => {
+          audio.pause()
+          audio.currentTime = 0
+          audio.muted = false
+          audioOk = true
+          setUnlocked(true)
+        })
+        .catch(() => {})
+    }
+    const gestures = ['pointerup', 'keydown', 'touchend']
+    gestures.forEach((g) => window.addEventListener(g, unlock, { passive: true }))
+
+    // Scroll position for a film frame (inverse of frameAt).
+    const yForFrame = (f) => {
+      for (let i = 0; i < scrollMap.length - 1; i++) {
+        const [p0, f0] = scrollMap[i]
+        const [p1, f1] = scrollMap[i + 1]
+        if (f <= f1) return secTop + mix(p0, p1, clamp((f - f0) / (f1 - f0))) * secRange
+      }
+      return secTop + secRange
+    }
+
+    const block = (e) => {
+      if (mode === 'off') return
+      const keys = [' ', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End']
+      if (e.type === 'keydown' && !keys.includes(e.key)) return
+      e.preventDefault()
+    }
+    const hold = () => {
+      if (mode !== 'off' && Math.abs(window.scrollY - lockY) > 1) window.scrollTo(0, lockY)
+    }
+
+    const showProgress = (t) => {
+      const bar = barRef.current
+      const time = timeRef.current
+      if (bar) bar.style.transform = `scaleX(${(t / music.seconds).toFixed(4)})`
+      if (time) time.textContent = `0:${String(Math.floor(t)).padStart(2, '0')} / 0:${music.seconds}`
+    }
+
+    const musicTick = () => {
+      mRaf = 0
+      if (mode !== 'playing') return
+      const t = Math.min(music.seconds, audio.currentTime)
+      current = target = music.fromFrame + (t / music.seconds) * span
+      render(current)
+      showProgress(t)
+      if (t >= music.seconds - 0.05 || audio.ended) {
+        endMusic()
+        return
+      }
+      mRaf = requestAnimationFrame(musicTick)
+    }
+
+    const playMusic = () => {
+      unlock().then(() => {
+        if (mode === 'off' || cancelled) return
+        audio.currentTime = 0
+        audio.volume = 1
+        audio
+          .play()
+          .then(() => {
+            mode = 'playing'
+            setMusicMode('playing')
+            if (!mRaf) mRaf = requestAnimationFrame(musicTick)
+          })
+          .catch(() => {
+            mode = 'waiting'
+            setMusicMode('waiting')
+          })
+      })
+    }
+
+    const startMusic = () => {
+      lockY = yForFrame(music.fromFrame)
+      document.documentElement.style.scrollBehavior = 'auto'
+      window.scrollTo(0, lockY)
+      current = target = music.fromFrame
+      render(current)
+      showProgress(0)
+      if (audioOk && soundOnRef.current) {
+        mode = 'waiting'
+        playMusic()
+      } else {
+        mode = 'waiting' // sound needs a click first: show the play button
+        setMusicMode('waiting')
+      }
+    }
+
+    function endMusic() {
+      cancelAnimationFrame(mRaf)
+      mRaf = 0
+      mode = 'off'
+      played = true
+      setMusicMode('off')
+      audio.pause()
+      // Carry on from the end of the film.
+      current = target = music.toFrame
+      render(current)
+      window.scrollTo(0, yForFrame(music.toFrame))
+      document.documentElement.style.scrollBehavior = ''
+    }
+
+    musicRef.current = {
+      play: playMusic,
+      skip: () => mode !== 'off' && endMusic(),
+      mute: (on) => {
+        audio.muted = !on
+      },
+    }
+
+    const onLinkClick = (e) => {
+      if (e.target.closest?.('a[href^="#"]')) jumpUntil = performance.now() + 2500
+    }
+    document.addEventListener('click', onLinkClick)
+    window.addEventListener('wheel', block, { passive: false })
+    window.addEventListener('touchmove', block, { passive: false })
+    window.addEventListener('keydown', block)
+    window.addEventListener('scroll', hold, { passive: true })
+
+    // ---------- loop ----------
+    const update = () => {
+      raf = 0
+      if (mode !== 'off') return // the music is in charge of the film
+      target = frameAt(progress())
+      const gap = target - current
+      if (Math.abs(gap) > 0.01) direction = Math.sign(gap)
+      const before = current
+      // Close the gap quickly: responsive under fast trackpad flicks, smooth when slow.
+      current = reduceMotion || Math.abs(gap) < 0.3 ? target : current + gap * CATCH_UP
+
+      // Reaching the music frame on the way down (not while a nav link scrolls past).
+      if (
+        !played &&
+        before < music.fromFrame &&
+        current >= music.fromFrame &&
+        target < music.toFrame + 0.5 &&
+        performance.now() > jumpUntil
+      ) {
+        startMusic()
+        return
+      }
+
+      const k = render(current)
       if (current !== target || (blobs[k] && !decoded[k])) schedule()
     }
 
     function schedule() {
       if (!raf && !cancelled) raf = requestAnimationFrame(update)
-      if (audioOk) scheduleAudio()
     }
 
     const ro = new ResizeObserver(resize)
@@ -399,10 +489,16 @@ export default function ScrollSequence() {
 
     return () => {
       cancelled = true
-      cancelAnimationFrame(aRaf)
+      cancelAnimationFrame(mRaf)
       gestures.forEach((g) => window.removeEventListener(g, unlock))
+      document.removeEventListener('click', onLinkClick)
+      window.removeEventListener('wheel', block)
+      window.removeEventListener('touchmove', block)
+      window.removeEventListener('keydown', block)
+      window.removeEventListener('scroll', hold)
       audio.pause()
       audio.src = ''
+      document.documentElement.style.scrollBehavior = ''
       generation++
       cancelAnimationFrame(raf)
       ro.disconnect()
@@ -480,15 +576,38 @@ export default function ScrollSequence() {
           </div>
         ))}
 
+        {musicMode !== 'off' && (
+          <div className="music-panel" role="group" aria-label="Music">
+            {musicMode === 'waiting' ? (
+              <button type="button" className="pill music-play" onClick={() => musicRef.current.play()}>
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />
+                </svg>
+                Play the music
+              </button>
+            ) : (
+              <div className="music-progress">
+                <Note className="music-note" />
+                <span className="music-track">
+                  <span ref={barRef} className="music-fill" />
+                </span>
+                <span ref={timeRef} className="music-time">0:00 / 0:{music.seconds}</span>
+              </div>
+            )}
+            <button type="button" className="music-skip" onClick={() => musicRef.current.skip()}>
+              Skip
+            </button>
+          </div>
+        )}
+
         <button
           type="button"
           className={`sound-btn${unlocked && soundOn ? ' is-on' : ''}`}
           aria-pressed={unlocked && soundOn}
           onClick={() => {
-            if (!unlocked) {
-              unlockRef.current()
-              setSoundOn(true)
-            } else setSoundOn((v) => !v)
+            // the click itself unlocks sound (see the gesture listeners above)
+            if (!unlocked) setSoundOn(true)
+            else setSoundOn((v) => !v)
           }}
         >
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

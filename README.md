@@ -14,7 +14,7 @@ Open the address Vite prints (usually http://localhost:5173). Run `npm run build
 ## Page sections
 
 1. **Film** (`ScrollSequence.jsx`): the headphone film that plays as you scroll, with captions.
-2. **Music** (`public/audio/listen.mp3`, set up in `music` in `src/data/story.js`): the first 20 seconds of the violin cover, starting at the first note. It plays over the last scene, frames 272 to 301, and follows the scroll: a relaxed scroll plays it at about normal speed, a fast scroll speeds it up, stopping fades it out, and scrolling back rewinds it silently. Browsers only allow sound after a click, tap or key press, so the film has a sound switch at the bottom right (top right on phones); any click on the page also turns sound on.
+2. **Music** (`public/audio/listen.mp3`, set up in `music` in `src/data/story.js`): the first 20 seconds of the violin cover, starting at the first note. When the film reaches frame 274 on the way down, scrolling pauses and the music plays for 20 seconds while the last frames play along with it; then scrolling returns. A small bar shows the time, with a Skip link. Browsers only allow sound after a click, tap or key press: if the visitor has clicked nothing yet, a Play the music button appears instead. The sound switch sits at the bottom right of the film (top right on phones). It plays once per visit.
 3. **Products** (`Products.jsx`): a ring of headphone cards turning in 3D. Click a card to bring it forward and zoom in; click another to swap. Escape or a click on the empty space zooms back out. Buy now adds the pair to the cart.
 
 ## Shop details
